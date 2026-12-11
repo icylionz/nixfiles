@@ -210,6 +210,7 @@
             "network"
             "custom/display"
             "custom/blue-light"
+            "custom/idle-lock"
             "backlight"
           ];
         };
@@ -265,6 +266,18 @@
           on-click = "$HOME/.local/bin/blue-light-filter toggle";
           on-scroll-up = "$HOME/.local/bin/blue-light-filter adjust 100";
           on-scroll-down = "$HOME/.local/bin/blue-light-filter adjust -100";
+        };
+
+        "custom/idle-lock" = {
+          return-type = "json";
+          format = "{}";
+          exec = "$HOME/.local/bin/idle-lock status";
+          interval = 30;
+          signal = 9;
+          tooltip = true;
+          on-click = "$HOME/.local/bin/idle-lock toggle";
+          on-scroll-up = "$HOME/.local/bin/idle-lock adjust 1";
+          on-scroll-down = "$HOME/.local/bin/idle-lock adjust -1";
         };
 
         cpu = {
@@ -408,6 +421,7 @@
 	  #network,
 	  #custom-display,
 	  #custom-blue-light,
+	  #custom-idle-lock,
 	  #cpu,
 	  #memory,
 	  #temperature,
@@ -439,6 +453,10 @@
 	  }
 
 	  #custom-blue-light.inactive {
+	    color: @base03;
+	  }
+
+	  #custom-idle-lock.inactive {
 	    color: @base03;
 	  }
 	'';

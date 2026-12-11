@@ -20,15 +20,34 @@
     ./flatpak.nix
     ./browser.nix
   ];
+  xdg.desktopEntries.citrix-xephyr = {
+    name = "Citrix Workspace (Xephyr)";
+    comment = "Open Citrix ICA sessions inside nested X11";
+    exec = "citrix-ica %f";
+    terminal = false;
+    type = "Application";
+    mimeType = ["application/x-ica"];
+    categories = ["Network" "RemoteAccess"];
+  };
+
   xdg.configFile."mimeapps.list".force = true;
   xdg.dataFile."applications/mimeapps.list".force = true;
   xdg.mimeApps = {
     enable = true;
     defaultApplications = {
-      "inode/directory" = "thunar.desktop";
-      "application/x-directory" = "thunar.desktop";
+      "inode/directory" = "org.kde.dolphin.desktop";
+      "application/x-directory" = "org.kde.dolphin.desktop";
+      "application/x-ica" = "citrix-xephyr.desktop";
     };
   };
+
+  xdg.dataFile."dolphin/view_properties/global/.directory".text = ''
+    [Dolphin]
+    SortOrder=1
+    SortRole=modificationtime
+    Version=4
+    ViewMode=1
+  '';
 
   programs.bash = {
     enable = true;
@@ -61,6 +80,9 @@
     unzip
     proton-vpn
     qalculate-gtk
+    xournalpp
+    snapshot
+    corefonts
     radeontop
     lm_sensors
     pkgs."stremio-linux-shell"

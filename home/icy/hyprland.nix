@@ -11,6 +11,27 @@
   inline = lib.generators.mkLuaInline;
   mkBind = keys: dsp: {_args = [keys (inline dsp)];};
   mkBindOpts = keys: dsp: opts: {_args = [keys (inline dsp) opts];};
+
+  # Seed for ~/.config/xpad/default-style ("key value" per line), themed via stylix.
+  xpadDefaultStyle = pkgs.writeText "xpad-default-style" ''
+    decorations 0
+    width 300
+    height 250
+    confirm_destroy 1
+    tray_enabled 1
+    back #${config.lib.stylix.colors.base01}
+    use_back 1
+    text #${config.lib.stylix.colors.base05}
+    use_text 1
+    fontname ${config.stylix.fonts.sansSerif.name} 12
+    toolbar 1
+    auto_hide_toolbar 1
+    scrollbar 1
+    autostart_wait_systray 0
+    autostart_new_pad 0
+    autostart_display_pads 2
+    hide_from_taskbar 1
+  '';
 in {
   stylix.targets.hyprlock.enable = false;
 
@@ -29,13 +50,39 @@ in {
     brightnessctl
     playerctl
     pavucontrol
-    thunar
+    kdePackages.dolphin
     blueman
     wdisplays
     networkmanagerapplet
     wlogout
     polkit_gnome
+    xpad
   ];
+
+  # xpad sticky notes. xpad rewrites ~/.config/xpad/default-style whenever its
+  # preferences change, so seed it once instead of managing a read-only symlink.
+  # Delete the file to re-apply these defaults on the next switch.
+  home.activation.xpadDefaults = lib.hm.dag.entryAfter ["writeBoundary"] ''
+    xpad_cfg="${config.xdg.configHome}/xpad/default-style"
+    if [ ! -e "$xpad_cfg" ]; then
+      run mkdir -p "$(dirname "$xpad_cfg")"
+      run install -m 0644 ${xpadDefaultStyle} "$xpad_cfg"
+    fi
+  '';
+
+  # Restore pads on login; -N avoids spawning an empty pad when none exist.
+  systemd.user.services.xpad = {
+    Unit = {
+      Description = "xpad sticky notes";
+      PartOf = ["graphical-session.target"];
+      After = ["graphical-session.target"];
+    };
+    Service = {
+      ExecStart = "${pkgs.xpad}/bin/xpad -N";
+      Restart = "on-failure";
+    };
+    Install.WantedBy = ["graphical-session.target"];
+  };
 
   home.sessionVariables = {
     NIXOS_OZONE_WL = "1";
@@ -82,17 +129,17 @@ in {
         cursor.no_hardware_cursors = true;
       };
 
-      # Keep monitor placement stable, but let Hyprland pick the preferred mode on resume.
+      # Pin refresh rates: DP-1 at 144Hz, DP-2 at 60Hz.
       monitor = [
         {
           output = "DP-1";
-          mode = "preferred";
+          mode = "1920x1080@144";
           position = "0x0";
           scale = 1;
         }
         {
           output = "DP-2";
-          mode = "preferred";
+          mode = "1920x1080@60";
           position = "1920x0";
           scale = 1;
         }
@@ -133,12 +180,21 @@ in {
           end'')
       ];
 
-      # Picture-in-Picture window rules.
+      # Window rules.
       window_rule = [
+        # Ignore client maximize requests (kitty opens maximized and covers other tiles).
+        {match.class = ".*"; suppress_event = "maximize";}
         {match.title = "^(Picture-in-Picture)$"; float = true;}
         {match.title = "^(Picture-in-Picture)$"; pin = true;}
         {match.title = "^(Picture-in-Picture)$"; keep_aspect_ratio = true;}
         {match.title = "^(Picture-in-Picture)$"; border_size = 0;}
+        # xpad notes should float instead of tiling.
+        {match.class = "^(xpad)$"; float = true;}
+        {
+          match.class = "^(Xephyr)$";
+          workspace = "6";
+          fullscreen = true;
+        }
       ];
 
       bind =
@@ -146,9 +202,9 @@ in {
           (mkBind "SUPER + Escape" ''hl.dsp.exec_cmd("wlogout")'')
           (mkBind "SUPER + Return" ''hl.dsp.exec_cmd("kitty")'')
           (mkBind "SUPER + ALT + w" ''hl.dsp.exec_cmd("$HOME/.local/bin/wallpaper-picker")'')
-          (mkBind "SUPER + q" "hl.dsp.window.kill()")
+          (mkBind "SUPER + q" "hl.dsp.window.close()")
           (mkBind "SUPER + m" "hl.dsp.exit()")
-          (mkBind "SUPER + e" ''hl.dsp.exec_cmd("thunar")'')
+          (mkBind "SUPER + e" ''hl.dsp.exec_cmd("dolphin")'')
           (mkBind "SUPER + v" ''hl.dsp.window.float({ action = "toggle" })'')
           (mkBind "SUPER + s" ''hl.dsp.layout("togglesplit")'')
           (mkBind "SUPER + Space" ''hl.dsp.exec_cmd("rofi -show drun")'')
@@ -159,6 +215,10 @@ in {
 
           (mkBind "SUPER + CTRL + SHIFT + h" ''hl.dsp.workspace.move({ monitor = "l" })'')
           (mkBind "SUPER + CTRL + SHIFT + l" ''hl.dsp.workspace.move({ monitor = "r" })'')
+
+          # xpad: new pad / toggle all pads.
+          (mkBind "SUPER + n" ''hl.dsp.exec_cmd("xpad -n")'')
+          (mkBind "SUPER + SHIFT + n" ''hl.dsp.exec_cmd("xpad -t")'')
 
           (mkBind "SUPER + SHIFT + s" ''hl.dsp.exec_cmd('grim -g "$(slurp)" - | wl-copy')'')
           (mkBind "SHIFT + Print" ''hl.dsp.exec_cmd('grim -g "$(slurp)" - | swappy -f -')'')
@@ -188,23 +248,133 @@ in {
     };
   };
 
-  # Idle + lock integration.
-  services.hypridle = {
-    enable = true;
-    settings = {
-      general = {
-        lock_cmd = "hyprlock";
-        before_sleep_cmd = "hyprlock";
-        after_sleep_cmd = "hyprctl dispatch dpms on";
-      };
+  # Idle + lock integration. The lock timeout is adjustable at runtime (waybar
+  # custom/idle-lock), so hypridle reads a config rendered by idle-lock into
+  # $XDG_STATE_HOME instead of a static Home Manager one.
+  home.file.".local/bin/idle-lock" = {
+    text = ''
+      #!/usr/bin/env bash
+      set -euo pipefail
 
-      listener = [
+      default_minutes=5
+      min_minutes=1
+      max_minutes=120
+      state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/idle-lock"
+      minutes_file="$state_dir/minutes"
+      enabled_file="$state_dir/enabled"
+      config_file="$state_dir/hypridle.conf"
+
+      clamp_minutes() {
+        local minutes="$1"
+
+        if (( minutes < min_minutes )); then
+          minutes=$min_minutes
+        elif (( minutes > max_minutes )); then
+          minutes=$max_minutes
+        fi
+
+        printf '%s\n' "$minutes"
+      }
+
+      load_minutes() {
+        local minutes="$default_minutes"
+
+        if [[ -f "$minutes_file" ]]; then
+          read -r minutes < "$minutes_file"
+        fi
+
+        if [[ ! "$minutes" =~ ^[0-9]+$ ]]; then
+          minutes=$default_minutes
+        fi
+
+        clamp_minutes "$minutes"
+      }
+
+      load_enabled() {
+        local enabled=1
+
+        if [[ -f "$enabled_file" ]]; then
+          read -r enabled < "$enabled_file"
+        fi
+
+        if [[ "$enabled" == "0" ]]; then
+          printf '0\n'
+        else
+          printf '1\n'
+        fi
+      }
+
+      render() {
+        mkdir -p "$state_dir"
         {
-          timeout = 300;
-          on-timeout = "hyprlock";
-        }
-      ];
-    };
+          printf 'general {\n'
+          printf '  lock_cmd = pidof hyprlock || hyprlock\n'
+          printf '  before_sleep_cmd = loginctl lock-session\n'
+          printf '  after_sleep_cmd = hyprctl dispatch dpms on\n'
+          printf '}\n'
+
+          if [[ "$(load_enabled)" == "1" ]]; then
+            printf '\nlistener {\n'
+            printf '  timeout = %d\n' "$(( $(load_minutes) * 60 ))"
+            printf '  on-timeout = loginctl lock-session\n'
+            printf '}\n'
+          fi
+        } > "$config_file"
+      }
+
+      apply() {
+        render
+        systemctl --user restart hypridle.service >/dev/null 2>&1 || true
+        pkill -RTMIN+9 waybar >/dev/null 2>&1 || true
+      }
+
+      status() {
+        local minutes
+        minutes="$(load_minutes)"
+
+        if [[ "$(load_enabled)" == "1" ]]; then
+          printf '{"text":"󰌾 %sm","class":"active","tooltip":"Screen locks after %s min idle\\nClick: disable · Scroll: ±1 min"}\n' "$minutes" "$minutes"
+        else
+          printf '{"text":"󰌿 off","class":"inactive","tooltip":"Idle lock disabled (%s min preset)\\nClick: enable · Scroll: ±1 min"}\n' "$minutes"
+        fi
+      }
+
+      case "''${1:-status}" in
+        status)
+          status
+          ;;
+        render)
+          render
+          ;;
+        toggle)
+          mkdir -p "$state_dir"
+          if [[ "$(load_enabled)" == "1" ]]; then
+            printf '0\n' > "$enabled_file"
+          else
+            printf '1\n' > "$enabled_file"
+          fi
+          apply
+          ;;
+        adjust)
+          mkdir -p "$state_dir"
+          delta="''${2:-0}"
+          clamp_minutes "$(( $(load_minutes) + delta ))" > "$minutes_file"
+          apply
+          ;;
+        *)
+          printf 'usage: %s [status|render|toggle|adjust DELTA]\n' "$0" >&2
+          exit 1
+          ;;
+      esac
+    '';
+    executable = true;
+  };
+
+  services.hypridle.enable = true;
+
+  systemd.user.services.hypridle.Service = {
+    ExecStartPre = "${pkgs.bash}/bin/bash %h/.local/bin/idle-lock render";
+    ExecStart = lib.mkForce "${lib.getExe pkgs.hypridle} -c %S/idle-lock/hypridle.conf";
   };
 
   programs.hyprlock = {

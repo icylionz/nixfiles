@@ -3,52 +3,54 @@
   inputs,
   ...
 }: let
-  codexVersion = "0.121.0";
-  claudeCodeVersion = "2.1.205";
-  codex = pkgs.stdenvNoCC.mkDerivation {
-    pname = "openai-codex";
-    version = codexVersion;
+  citrixIca = pkgs.writeShellApplication {
+    name = "citrix-ica";
+    bashOptions = [];
+    runtimeInputs = with pkgs; [
+      citrix-workspace
+      coreutils
+      hyprland
+      libnotify
+      procps
+      xorg-server
+    ];
+    text = ''
+      set -u
 
-    src = pkgs.fetchurl {
-      url = "https://registry.npmjs.org/@openai/codex/-/codex-${codexVersion}-linux-x64.tgz";
-      hash = "sha512-vlpNJXIqss800J+32Vy7TUZzv31n61b45OLxmsVQGFkTNLJcjFrj9jDUC7I62eC4F16gLioilefNfv4CdJQOEw==";
-    };
+      ICA="''${1:-}"
 
-    sourceRoot = "package";
-    nativeBuildInputs = [pkgs.makeWrapper];
+      if [[ -z "$ICA" || ! -f "$ICA" ]]; then
+          notify-send "Citrix" "Invalid or missing ICA file"
+          exit 1
+      fi
 
-    dontConfigure = true;
-    dontBuild = true;
+      ICA="$(realpath "$ICA")"
 
-    installPhase = ''
-      runHook preInstall
+      hyprctl dispatch workspace 6
 
-      install -Dm755 vendor/x86_64-unknown-linux-musl/codex/codex \
-        $out/libexec/codex/codex
-      install -Dm755 vendor/x86_64-unknown-linux-musl/path/rg \
-        $out/libexec/codex/path/rg
+      pkill -f 'Xephyr :9( |$)' 2>/dev/null || true
+      sleep 0.3
 
-      makeWrapper $out/libexec/codex/codex $out/bin/codex \
-        --prefix PATH : "$out/libexec/codex/path:${pkgs.lib.makeBinPath [pkgs.git]}"
+      Xephyr :9 \
+          -screen 1920x1080 \
+          -resizeable \
+          -nolisten tcp \
+          -ac &
 
-      runHook postInstall
+      XEPHYR_PID=$!
+
+      sleep 0.5
+
+      env \
+          -u WAYLAND_DISPLAY \
+          DISPLAY=:9 \
+          XDG_SESSION_TYPE=x11 \
+          GDK_BACKEND=x11 \
+          wfica -span oa "$ICA"
+
+      kill "$XEPHYR_PID" 2>/dev/null || true
     '';
-
-    meta = with pkgs.lib; {
-      description = "OpenAI Codex CLI";
-      homepage = "https://github.com/openai/codex";
-      license = licenses.asl20;
-      platforms = platforms.linux;
-    };
   };
-
-  claudeCode = pkgs.claude-code.overrideAttrs (_: {
-    version = claudeCodeVersion;
-    src = pkgs.fetchurl {
-      url = "https://downloads.claude.ai/claude-code-releases/${claudeCodeVersion}/linux-x64/claude";
-      sha256 = "02avzvmmz66rf0a3z8rp0fxk0z1rggjq8la22wfzw0x5nv0391yx";
-    };
-  });
 in {
   imports = [
     inputs.nixvim.homeModules.nixvim
@@ -71,9 +73,12 @@ in {
     sqlc
     templ
     codex
-    opencode
-    claudeCode
+    pi-coding-agent
+    claude-code
+    citrixIca
     citrix-workspace
+    xorg-server
+    openbox
   ];
 
   programs.git = {
@@ -137,6 +142,36 @@ in {
         action = "<Esc>";
         options.desc = "Exit insert mode";
       }
+
+      # Jump history (also available with the built-in Ctrl-o / Ctrl-i).
+      {
+        mode = "n";
+        key = "<leader>jb";
+        action = "<C-o>";
+        options.desc = "Jump back";
+      }
+      {
+        mode = "n";
+        key = "<leader>jf";
+        action = "<C-i>";
+        options.desc = "Jump forward";
+      }
+      {
+        mode = "n";
+        key = "<leader>jj";
+        action = "<cmd>Telescope jumplist<CR>";
+        options.desc = "Find jump history";
+      }
+
+      # Marks: ma sets mark a; 'a jumps to its line; `a to its exact position.
+      # Lowercase marks are file-local; uppercase marks work across files.
+      {
+        mode = "n";
+        key = "<leader>fm";
+        action = "<cmd>Telescope marks<CR>";
+        options.desc = "Find marks";
+      }
+
       # Buffer navigation
       {
         mode = "n";
@@ -187,6 +222,18 @@ in {
         key = "<leader>fh";
         action = "<cmd>Telescope help_tags<CR>";
         options.desc = "Help tags";
+      }
+      {
+        mode = "n";
+        key = "<leader>fs";
+        action = "<cmd>Telescope lsp_document_symbols<CR>";
+        options.desc = "Find symbols in current file";
+      }
+      {
+        mode = "n";
+        key = "<leader>fS";
+        action = "<cmd>Telescope lsp_dynamic_workspace_symbols<CR>";
+        options.desc = "Find symbols across workspace";
       }
       {
         mode = "n";
@@ -253,6 +300,24 @@ in {
         key = "gr";
         action = "<cmd>lua vim.lsp.buf.references()<CR>";
         options.desc = "Go to references";
+      }
+      {
+        mode = "n";
+        key = "gi";
+        action = "<cmd>Telescope lsp_implementations<CR>";
+        options.desc = "Go to implementation";
+      }
+      {
+        mode = "n";
+        key = "<leader>ci";
+        action = "<cmd>Telescope lsp_incoming_calls<CR>";
+        options.desc = "Find incoming calls (callers)";
+      }
+      {
+        mode = "n";
+        key = "<leader>co";
+        action = "<cmd>Telescope lsp_outgoing_calls<CR>";
+        options.desc = "Find outgoing calls (callees)";
       }
       {
         mode = "n";
@@ -510,6 +575,12 @@ in {
 
       # Which key (show keybindings)
       which-key.enable = true;
+
+      # Markdown in-buffer rendering
+      render-markdown.enable = true;
+
+      # Markdown browser preview (:MarkdownPreview)
+      markdown-preview.enable = true;
     };
 
     extraPackages = with pkgs; [
