@@ -40,7 +40,6 @@
   services.xserver.enable = true;
   services.xserver.videoDrivers = ["amdgpu"];
   services.displayManager.gdm.enable = true;
-  services.displayManager.gdm.debug = true;
   services.displayManager.defaultSession = "hyprland";
 
   # Audio: PipeWire only.
@@ -60,8 +59,6 @@
     ];
   };
 
-  services.openssh.enable = true;
-
   users.users.icy = {
     isNormalUser = true;
     description = "icy";
@@ -69,8 +66,6 @@
     createHome = true;
     home = "/home/icy";
     shell = pkgs.bashInteractive;
-
-    # openssh.authorizedKeys.keys = []
   };
 
   # Prefer native Wayland for Electron apps; keep GPU workarounds app-specific.

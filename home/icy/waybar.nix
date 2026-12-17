@@ -217,6 +217,8 @@
 
         # === MODULE CONFIG ===
 
+        "hyprland/window".max-length = 32;
+
         "wlr/taskbar" = {
           format = "{icon}";
           icon-size = 20;
@@ -252,7 +254,7 @@
 
         "custom/display" = {
           format = "󰍹";
-          tooltip = "Display settings";
+          tooltip-format = "Display settings";
           on-click = "wdisplays";
         };
 
@@ -296,7 +298,9 @@
           format = " {temperatureC}°C";
           critical-threshold = 80;
           tooltip = true;
-          hwmon-path = "/sys/class/hwmon/hwmon0/temp1_input";
+          hwmon-name = "k10temp";
+          input-filename = "temp1_input";
+          tooltip-format = "CPU: {temperatureC}°C";
         };
 
         backlight = {
@@ -337,11 +341,11 @@
 	    on-scroll = 1;
 
 	    format = {
-	      months   = "<span color='#cdd6f4'><b>{}</b></span>";
-	      days     = "<span color='#b4befe'><b>{}</b></span>";
-	      weeks    = "<span color='#a6e3a1'><b>W{}</b></span>";
-	      weekdays = "<span color='#fab387'><b>{}</b></span>";
-	      today    = "<span color='#f38ba8'><b><u>{}</u></b></span>";
+	      months   = "<span color='#${config.lib.stylix.colors.base05}'><b>{}</b></span>";
+	      days     = "<span color='#${config.lib.stylix.colors.base04}'><b>{}</b></span>";
+	      weeks    = "<span color='#${config.lib.stylix.colors.base0B}'><b>W{}</b></span>";
+	      weekdays = "<span color='#${config.lib.stylix.colors.base09}'><b>{}</b></span>";
+	      today    = "<span color='#${config.lib.stylix.colors.base07}'><b><u>{}</u></b></span>";
 	    };
 	  };
 	};
@@ -353,7 +357,7 @@
 
         "custom/power" = {
           format = "";
-          tooltip = "Power menu";
+          tooltip-format = "Power menu";
           on-click = "wlogout";
         };
       };
@@ -371,23 +375,21 @@
 	    background-color: transparent;
 	  }
 
-	  /* Remove the @import line - stylix handles this */
-
-	  /* Islands - stylix will provide these colors automatically */
-	  #left,
+	  #workspaces,
+	  #window,
+	  #tray,
+	  #clock,
 	  #tasks,
 	  #media,
 	  #system,
-	  #controls,
-	  #misc {
+	  #controls {
 	    background-color: @base00;
 	    border-radius: 14px;
 	    padding: 4px 8px;
 	    margin: 0 6px;
 	  }
 
-	  #workspaces {
-	    border-radius: 999px;
+	  window#waybar.empty #window {
 	    background: transparent;
 	  }
 
@@ -400,10 +402,13 @@
 
 	  #workspaces button.active {
 	    background: @base0D;
+	    color: @base00;
+	    font-weight: bold;
 	  }
 
 	  #workspaces button.urgent {
 	    background: @base08;
+	    color: @base00;
 	  }
 
 	  #taskbar button {
@@ -428,8 +433,6 @@
 	  #backlight,
 	  #battery,
 	  #mpris,
-	  #clock,
-	  #tray,
 	  #custom-power {
 	    background: transparent;
 	    padding: 0 4px;
@@ -456,8 +459,12 @@
 	    color: @base03;
 	  }
 
+	  #temperature.critical,
 	  #custom-idle-lock.inactive {
-	    color: @base03;
+	    background: @base08;
+	    color: @base00;
+	    border-radius: 8px;
+	    font-weight: bold;
 	  }
 	'';
   };

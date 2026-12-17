@@ -11,7 +11,9 @@
       coreutils
       hyprland
       libnotify
-      procps
+      util-linux
+      xauth
+      xdpyinfo
       xorg-server
     ];
     text = ''
@@ -28,18 +30,42 @@
 
       hyprctl dispatch workspace 6
 
-      pkill -f 'Xephyr :9( |$)' 2>/dev/null || true
-      sleep 0.3
+      # Keep the parent display's credentials for Xephyr itself.
+      auth=$(mktemp) || exit 1
+      XEPHYR_PID=
+      cleanup() {
+          if [[ -n "$XEPHYR_PID" ]]; then
+              kill "$XEPHYR_PID" 2>/dev/null || true
+          fi
+          rm -f "$auth"
+      }
+      trap cleanup EXIT
+      cookie=$(mcookie) || exit 1
+      printf 'add :9 . %s\n' "$cookie" | xauth -q -f "$auth" source - || exit 1
 
       Xephyr :9 \
           -screen 1920x1080 \
           -resizeable \
           -nolisten tcp \
-          -ac &
+          -auth "$auth" &
 
       XEPHYR_PID=$!
 
-      sleep 0.5
+      export XAUTHORITY="$auth"
+      for ((i = 0; i < 50; i++)); do
+          if ! kill -0 "$XEPHYR_PID" 2>/dev/null; then
+              notify-send "Citrix" "Xephyr failed to start. Check whether display :9 is already in use."
+              exit 1
+          fi
+          if xdpyinfo -display :9 >/dev/null 2>&1; then
+              break
+          fi
+          sleep 0.1
+      done
+      if (( i == 50 )); then
+          notify-send "Citrix" "Could not start the nested X display"
+          exit 1
+      fi
 
       env \
           -u WAYLAND_DISPLAY \
@@ -47,8 +73,6 @@
           XDG_SESSION_TYPE=x11 \
           GDK_BACKEND=x11 \
           wfica -span oa "$ICA"
-
-      kill "$XEPHYR_PID" 2>/dev/null || true
     '';
   };
 in {

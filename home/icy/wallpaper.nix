@@ -11,21 +11,16 @@
   # Setup default wallpaper and symlink
   home.activation.setupDefaultWallpaper = lib.hm.dag.entryAfter ["writeBoundary"] ''
     WALLPAPER_DIR="$HOME/Pictures/wallpapers"
-    mkdir -p "$WALLPAPER_DIR"
+    run mkdir -p "$WALLPAPER_DIR"
     
-    # Copy Hyprland's default wallpaper if our default doesn't exist
-    if [ ! -f "$WALLPAPER_DIR/default.jpg" ]; then
-      HYPRLAND_WALL="${pkgs.hyprland}/share/hypr/wall0.png"
-      if [ -f "$HYPRLAND_WALL" ]; then
-        cp "$HYPRLAND_WALL" "$WALLPAPER_DIR/default.jpg"
-      else
-        ${pkgs.imagemagick}/bin/magick -size 1920x1080 'xc:#1e1e2e' "$WALLPAPER_DIR/default.jpg"
-      fi
+    # Seed the picker with the same image Stylix uses.
+    if [ ! -e "$WALLPAPER_DIR/default.jpg" ]; then
+      run install -m 0644 ${config.stylix.image} "$WALLPAPER_DIR/default.jpg"
     fi
     
     # Create symlink to current wallpaper if it doesn't exist
-    if [ ! -L "$HOME/.current-wallpaper" ]; then
-      ln -sf "$WALLPAPER_DIR/default.jpg" "$HOME/.current-wallpaper"
+    if [ ! -e "$HOME/.current-wallpaper" ] && [ ! -L "$HOME/.current-wallpaper" ]; then
+      run ln -s "$WALLPAPER_DIR/default.jpg" "$HOME/.current-wallpaper"
     fi
   '';
 
@@ -54,21 +49,15 @@
 	       for img in "$WALLPAPER_DIR"/*.{jpg,jpeg,png}; do
 		  [[ -f "$img" ]] || continue
 		  
-		  thumbnail="$CACHE_DIR/$(basename "''${img%.*}").jpg"
+		  thumbnail="$CACHE_DIR/$(basename "$img").jpg"
 		  
 		  if [[ ! -f "$thumbnail" ]] || [[ "$img" -nt "$thumbnail" ]]; then
 		     generate_thumbnail "$img" "$thumbnail"
 		  fi
 		  
-		  # Store mapping: thumbnail -> original
-		  echo "$thumbnail|$img" >> "$CACHE_DIR/mapping.tmp"
-		  
-		  echo -en "img:$thumbnail\x00info:$(basename "$img")\n"
+		  printf 'img:%s\n' "$thumbnail"
 	       done
 	    }
-	    
-	    # Clear old mapping
-	    rm -f "$CACHE_DIR/mapping.tmp"
 	    
 	    # Use wofi to display grid of wallpapers
 	    selected=$(generate_menu | wofi --show dmenu \
@@ -83,53 +72,31 @@
 	       --height 600 \
 	       --style "$HOME/.config/wofi/wallpaper-style.css")
 	    
-	    echo "DEBUG: Selected = '$selected'" >&2
-	    
-	    # Set wallpaper if one was selected
-	    if [ -n "$selected" ]; then
-	       echo "DEBUG: Selection is not empty" >&2
-	       
-	       # Extract thumbnail path from the img: prefix
-	       thumbnail_path="''${selected#img:}"
-	       echo "DEBUG: Thumbnail path = '$thumbnail_path'" >&2
-	       
-	       # Find original path from mapping
-	       original_path=$(grep "^$thumbnail_path|" "$CACHE_DIR/mapping.tmp" | cut -d'|' -f2)
-	       echo "DEBUG: Original path = '$original_path'" >&2
+	    if [[ "$selected" == "img:$CACHE_DIR/"*.jpg ]]; then
+	       thumbnail="''${selected##*/}"
+	       original_path="$WALLPAPER_DIR/''${thumbnail%.jpg}"
 	       
 	       if [ -f "$original_path" ]; then
-		  echo "DEBUG: File exists, setting wallpaper" >&2
-		  
 		  # Set wallpaper immediately using awww
 		  awww img "$original_path" --transition-type wipe --transition-fps 60
 		  
-		  # Copy to flake directory for Stylix (remove read-only first if needed)
-		  rm -f "$FLAKE_PATH/wallpapers/default.jpg"
-		  cp "$original_path" "$FLAKE_PATH/wallpapers/default.jpg"
-		  chmod u+w "$FLAKE_PATH/wallpapers/default.jpg"
+		  install -m 0644 "$original_path" "$FLAKE_PATH/wallpapers/default.jpg" || exit 1
 		  
 		  # Commit and rebuild
 		  notify-send "Wallpaper Changed" "$(basename "$original_path")\nReady to update theme colors"
           
 		  (
 		    cd "$FLAKE_PATH" && \
-		    git add wallpapers/default.jpg && \
-		    git commit -m "Update wallpaper to $(basename "$original_path")"
+		    git commit --only -m "Update wallpaper to $(basename "$original_path")" -- wallpapers/default.jpg
 		  )
 		  
 		  # Prompt for rebuild (foreground so password works)
 		  kitty -e bash -c "sudo nixos-rebuild switch --flake $FLAKE_PATH#icebox && notify-send 'Theme Updated' 'Colors have been applied'"
 
 	       else
-		  echo "DEBUG: File does not exist: '$original_path'" >&2
 		  notify-send "Wallpaper Error" "Could not find the original wallpaper file: $original_path"
 	       fi
-	    else
-	       echo "DEBUG: No selection made" >&2
 	    fi
-	    
-	    # Cleanup
-	    rm -f "$CACHE_DIR/mapping.tmp"
 	  '';
 	  executable = true;
 	};

@@ -34,6 +34,7 @@
   '';
 in {
   stylix.targets.hyprlock.enable = false;
+  stylix.targets.river.enable = false;
 
   # Terminal used by Hyprland binds.
   programs.kitty.enable = true;
@@ -69,20 +70,6 @@ in {
       run install -m 0644 ${xpadDefaultStyle} "$xpad_cfg"
     fi
   '';
-
-  # Restore pads on login; -N avoids spawning an empty pad when none exist.
-  systemd.user.services.xpad = {
-    Unit = {
-      Description = "xpad sticky notes";
-      PartOf = ["graphical-session.target"];
-      After = ["graphical-session.target"];
-    };
-    Service = {
-      ExecStart = "${pkgs.xpad}/bin/xpad -N";
-      Restart = "on-failure";
-    };
-    Install.WantedBy = ["graphical-session.target"];
-  };
 
   home.sessionVariables = {
     NIXOS_OZONE_WL = "1";
@@ -309,6 +296,7 @@ in {
         {
           printf 'general {\n'
           printf '  lock_cmd = pidof hyprlock || hyprlock\n'
+          printf '  inhibit_sleep = 3\n'
           printf '  before_sleep_cmd = loginctl lock-session\n'
           printf '  after_sleep_cmd = hyprctl dispatch dpms on\n'
           printf '}\n'
@@ -324,7 +312,10 @@ in {
 
       apply() {
         render
-        systemctl --user restart hypridle.service >/dev/null 2>&1 || true
+        if ! systemctl --user restart hypridle.service; then
+          notify-send -u critical 'Idle lock failed' 'Check hypridle.service. Lock manually with Super+Ctrl+L.'
+          return 1
+        fi
         pkill -RTMIN+9 waybar >/dev/null 2>&1 || true
       }
 
@@ -332,7 +323,9 @@ in {
         local minutes
         minutes="$(load_minutes)"
 
-        if [[ "$(load_enabled)" == "1" ]]; then
+        if ! systemctl --user is-active --quiet hypridle.service; then
+          printf '{"text":"󰌿 error","class":"inactive","tooltip":"Idle lock service is not running"}\n'
+        elif [[ "$(load_enabled)" == "1" ]]; then
           printf '{"text":"󰌾 %sm","class":"active","tooltip":"Screen locks after %s min idle\\nClick: disable · Scroll: ±1 min"}\n' "$minutes" "$minutes"
         else
           printf '{"text":"󰌿 off","class":"inactive","tooltip":"Idle lock disabled (%s min preset)\\nClick: enable · Scroll: ±1 min"}\n' "$minutes"
@@ -381,9 +374,10 @@ in {
     enable = true;
     settings = {
       background = {
-        path = "screenshot";
-        blur_passes = 2;
+        path = "${config.stylix.image}";
+        blur_passes = 3;
         blur_size = 7;
+        brightness = 0.55;
       };
 
       label = {

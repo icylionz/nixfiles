@@ -2,7 +2,7 @@
   environment.systemPackages = with pkgs; [
     easyeffects
     vlc
-    libreoffice-fresh
+    libreoffice-stable
     blender
   ];
 
