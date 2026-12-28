@@ -8,6 +8,9 @@
 
   # Stream this desktop to Moonlight clients (TV).
   services.sunshine.enable = true;
+  # Without this, Sunshine probes the portal on every start and pops up the
+  # screenshare picker.
+  services.sunshine.settings.capture = "wlr";
 
   # LAN only. The web UI (47990) is left closed; use https://localhost:47990.
   networking.firewall.interfaces = let
