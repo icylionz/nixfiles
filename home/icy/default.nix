@@ -2,7 +2,6 @@
   config,
   pkgs,
   lib,
-  inputs,
   ...
 }: let
   # Keep the AppImage's bundled libraries out of the browser it launches.
@@ -121,7 +120,6 @@ in {
     radeontop
     lm_sensors
     pkgs."stremio-linux-shell"
-    inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.desktop
   ];
 
   # Use Stylix's native snippet without replacing the existing vault config.
@@ -164,12 +162,5 @@ in {
   # Discord screen share on Wayland needs PipeWire capture and working compositing.
   home.file.".config/discord/flags.conf".text = ''
     --enable-features=WebRTCPipeWireCapturer
-  '';
-
-  # Keep AMD/Electron GPU workaround scoped to apps that still need it.
-  home.file.".config/heroic/flags.conf".text = ''
-    --disable-gpu
-    --disable-software-rasterizer
-    --disable-gpu-compositing
   '';
 }

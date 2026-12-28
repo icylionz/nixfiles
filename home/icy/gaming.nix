@@ -3,8 +3,6 @@
   home.packages = with pkgs; [
     steam
     lutris
-    bottles
-    heroic
     mangohud
     discord
     prismlauncher

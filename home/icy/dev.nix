@@ -1,5 +1,4 @@
 {
-  config,
   pkgs,
   inputs,
   ...
@@ -183,9 +182,6 @@ in {
   # Coding / dev tools.
   home.packages = with pkgs; [
     go
-    jdk21
-    maven
-    gradle
     nodejs_latest
     pnpm
     python3
@@ -193,11 +189,9 @@ in {
     podman-compose
     podman-desktop
     podman-tui
-    terraform
     sqlc
     templ
     codex
-    pi-coding-agent
     uv
     claude-code
     t3code
@@ -251,20 +245,6 @@ in {
     icon = "media-playback-stop";
     categories = ["Graphics"];
     exec = "${pkgs.systemd}/bin/systemctl --user stop penpot.service";
-  };
-
-  home.file.".pi/agent/mcp.json".text = builtins.toJSON {
-    mcpServers.blender = {
-      command = "${pkgs.uv}/bin/uvx";
-      args = ["mcp-for-blender==2.6.7"];
-      description = "Inspect and edit scenes in the local Blender instance.";
-    };
-    mcpServers.penpot = {
-      url = "${penpotUrl}/mcp/stream";
-      # Store only the key (not the server URL) in this private file.
-      headers.Authorization = "!key=$(${pkgs.coreutils}/bin/cat '${config.xdg.configHome}/penpot/mcp-token') && test -n \"$key\" && printf 'Bearer %s' \"$key\"";
-      description = "Inspect and edit designs in the local Penpot instance.";
-    };
   };
 
   programs.git = {

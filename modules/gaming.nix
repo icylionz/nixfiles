@@ -24,8 +24,6 @@
     mangohud
     protonup-ng
     lutris
-    bottles
-    heroic
     wineWow64Packages.stable
     wine
     (wine.override {wineBuild = "wine64";})
