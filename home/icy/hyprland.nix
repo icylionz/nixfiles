@@ -52,6 +52,8 @@ in {
     playerctl
     pavucontrol
     kdePackages.dolphin
+    kdePackages.ark # Native Dolphin archive actions.
+    (papirus-icon-theme.override {color = "brown";})
     blueman
     wdisplays
     networkmanagerapplet
@@ -59,6 +61,75 @@ in {
     polkit_gnome
     xpad
   ];
+
+  # Warm Dolphin's folder icons to match the existing dark Stylix Qt palette.
+  xdg.configFile."kdeglobals".text = ''
+    [Icons]
+    Theme=Papirus-Dark
+  '';
+
+  xdg.configFile."rofi/config.rasi".text = ''
+    configuration {
+      show-icons: true;
+      drun-display-format: "{name}";
+      display-drun: "Apps";
+      display-run: "Run";
+    }
+    @theme "icy"
+  '';
+
+  xdg.configFile."rofi/icy.rasi".text = with config.lib.stylix.colors; ''
+    * {
+      font: "${config.stylix.fonts.monospace.name} 11";
+      background-color: transparent;
+      text-color: #${base05};
+      spacing: 0px;
+    }
+    window {
+      width: 560px;
+      background-color: #${base00};
+      border: 2px;
+      border-color: #${base0D};
+      border-radius: 10px;
+      padding: 10px;
+    }
+    mainbox {
+      children: [ inputbar, message, listview ];
+      spacing: 8px;
+    }
+    inputbar {
+      children: [ prompt, entry ];
+      padding: 10px 12px 16px;
+      spacing: 16px;
+      border: 0px 0px 1px;
+      border-color: #${base01};
+    }
+    prompt { text-color: #${base04}; }
+    entry {
+      placeholder: "Search…";
+      placeholder-color: #${base03};
+    }
+    listview {
+      lines: 8;
+      spacing: 2px;
+      scrollbar: false;
+    }
+    element {
+      padding: 9px 12px;
+      spacing: 12px;
+      border-radius: 6px;
+    }
+    element-icon { size: 22px; }
+    element-text {
+      vertical-align: 0.5;
+      text-color: inherit;
+      highlight: bold;
+    }
+    element selected {
+      background-color: #${base0D};
+      text-color: #${base00};
+    }
+  '';
 
   # xpad sticky notes. xpad rewrites ~/.config/xpad/default-style whenever its
   # preferences change, so seed it once instead of managing a read-only symlink.
@@ -372,29 +443,55 @@ in {
 
   programs.hyprlock = {
     enable = true;
-    settings = {
+    settings = let
+      inherit (config.lib.stylix) colors;
+      font = config.stylix.fonts.monospace.name;
+    in {
       background = {
         path = "${config.stylix.image}";
-        blur_passes = 3;
-        blur_size = 7;
-        brightness = 0.55;
+        blur_passes = 2;
+        blur_size = 3;
+        brightness = 0.4;
       };
 
-      label = {
-        text = "$TIME";
-        font_size = 48;
-        position = "0, 80";
-        halign = "center";
-        valign = "center";
-      };
+      label = [
+        {
+          text = "$TIME";
+          font_family = "${font} Bold";
+          font_size = 76;
+          color = "rgb(${colors.base06})";
+          position = "0, 90";
+          halign = "center";
+          valign = "center";
+        }
+        {
+          text = ''cmd[update:60000] date +"%A, %d %B"'';
+          font_family = font;
+          font_size = 16;
+          color = "rgb(${colors.base05})";
+          position = "0, 12";
+          halign = "center";
+          valign = "center";
+        }
+      ];
 
       input-field = {
-        size = "300, 50";
-        position = "0, -20";
-        monitor = "";
-        rounding = 8;
+        size = "300, 48";
+        position = "0, -74";
+        rounding = 10;
+        outline_thickness = 2;
+        inner_color = "rgb(${colors.base00})";
+        outer_color = "rgb(${colors.base0D})";
+        check_color = "rgb(${colors.base05})";
+        fail_color = "rgb(${colors.base08})";
+        font_family = font;
+        font_color = "rgb(${colors.base05})";
+        dots_size = 0.22;
+        dots_spacing = 0.35;
         fade_on_empty = false;
-        placeholder_text = "Password";
+        placeholder_text = "  Password";
+        check_text = "Checking…";
+        fail_text = "$PAMFAIL$FPRINTFAIL";
         halign = "center";
         valign = "center";
       };

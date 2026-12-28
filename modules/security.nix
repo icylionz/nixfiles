@@ -7,8 +7,8 @@
   networking.firewall = {
     enable = true;
     allowPing = false;
-    # Only SSH open by default. Add ports here when you run services.
-    allowedTCPPorts = [ 22 ];
+    # Keep SSH off LAN and public interfaces.
+    interfaces.tailscale0.allowedTCPPorts = [ 22 ];
     allowedUDPPorts = [ ];
   };
 

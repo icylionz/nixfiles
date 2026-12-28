@@ -156,19 +156,17 @@
       mainBar = {
         layer = "top";
         position = "top";
-        height = 32;
-        margin = "8 8 0 8";
+        height = 36;
+        margin = "10 20 0 20";
 
         "modules-left" = [
           "hyprland/workspaces"
+          "wlr/taskbar"
           "hyprland/window"
-          "group/tasks"
+          "mpris"
         ];
 
-        "modules-center" = [
-          "group/media"
-          "clock"
-        ];
+        "modules-center" = ["clock"];
 
         "modules-right" = [
           "group/controls"
@@ -176,22 +174,6 @@
           "group/system"
           "custom/power"
         ];
-
-        # === GROUPS (ISLANDS) ===
-
-        "group/tasks" = {
-          orientation = "horizontal";
-          modules = [
-            "wlr/taskbar"
-          ];
-        };
-
-        "group/media" = {
-          orientation = "horizontal";
-          modules = [
-            "mpris"
-          ];
-        };
 
         "group/system" = {
           orientation = "horizontal";
@@ -217,7 +199,7 @@
 
         # === MODULE CONFIG ===
 
-        "hyprland/window".max-length = 32;
+        "hyprland/window".max-length = 24;
 
         "wlr/taskbar" = {
           format = "{icon}";
@@ -230,7 +212,8 @@
 
         pulseaudio = {
           format = "{icon} {volume}%";
-          format-muted = " mute";
+          format-icons = ["" "" ""];
+          format-muted = "󰝟 mute";
           tooltip = true;
           on-click = "pavucontrol";
           scroll-step = 2;
@@ -246,7 +229,8 @@
 
         network = {
           format-wifi = " {essid}";
-          format-ethernet = "󰈁 {ifname}";
+          format-ethernet = "󰈁";
+          tooltip-format-ethernet = "{ifname} · {ipaddr}";
           format-disconnected = "󰖪";
           tooltip = true;
           on-click = "nm-connection-editor";
@@ -321,7 +305,7 @@
 
         mpris = {
           format = "{player_icon} {title}";
-          max-length = 30;
+          max-length = 22;
           tooltip = true;
           on-click = "playerctl play-pause";
           on-scroll-up = "playerctl next";
@@ -330,7 +314,7 @@
 
 	clock = {
 	  interval = 60;
-          format = " {:%a %d %b   %H:%M}";
+          format = "{:%a %d %b  <b>%H:%M</b>}";
 	  tooltip = true;
 	  tooltip-format = "<tt><small>{calendar}</small></tt>";
 
@@ -375,50 +359,59 @@
 	    background-color: transparent;
 	  }
 
-	  #workspaces,
-	  #window,
-	  #tray,
-	  #clock,
-	  #tasks,
-	  #media,
-	  #system,
-	  #controls {
-	    background-color: @base00;
-	    border-radius: 14px;
-	    padding: 4px 8px;
-	    margin: 0 6px;
+	  .modules-left,
+	  .modules-center,
+	  .modules-right {
+	    background: @base00;
+	    border-radius: 10px;
+	    padding: 0 6px;
 	  }
 
-	  window#waybar.empty #window {
+	  #workspaces button,
+	  #taskbar button {
 	    background: transparent;
+	    box-shadow: none;
+	    text-shadow: none;
+	    border-radius: 6px;
+	    min-width: 28px;
+	    padding: 0 2px;
+	    margin: 5px 1px;
+	    color: @base04;
 	  }
 
-	  #workspaces button {
-	    border-radius: 999px;
-	    padding: 2px 8px;
-	    margin: 2px 3px;
-	    color: @base05;
+	  #workspaces button:hover,
+	  #taskbar button:hover,
+	  #taskbar button.active {
+	    background: @base01;
 	  }
 
-	  #workspaces button.active {
+	  .modules-left #workspaces button,
+	  .modules-left #workspaces button.active {
+	    border: none;
+	  }
+
+	  #taskbar {
+	    margin-left: 6px;
+	  }
+
+	  .modules-left #workspaces button.active {
 	    background: @base0D;
 	    color: @base00;
 	    font-weight: bold;
 	  }
 
-	  #workspaces button.urgent {
-	    background: @base08;
-	    color: @base00;
+	  #window, #mpris, #system {
+	    color: @base04;
 	  }
 
-	  #taskbar button {
-	    border-radius: 10px;
-	    padding: 2px 8px;
-	    margin: 0 2px;
+	  #window, #clock, #tray {
+	    padding: 0 10px;
 	  }
 
-	  #taskbar button.active {
-	    background-color: @base0D;
+	  #system {
+	    border-left: 1px solid @base01;
+	    padding: 0 6px;
+	    margin: 9px 0;
 	  }
 
 	  #pulseaudio,
@@ -431,40 +424,28 @@
 	  #memory,
 	  #temperature,
 	  #backlight,
-	  #battery,
 	  #mpris,
 	  #custom-power {
-	    background: transparent;
-	    padding: 0 4px;
-	    margin: 0 2px;
-	    color: @base05;
+	    padding: 0 7px;
 	  }
 
-	  #custom-power {
-	    border-radius: 999px;
-	    padding: 2px 10px;
-	    background: @base08;
-	    color: @base00;
-	  }
-
-	  #custom-power:hover {
-	    background: @base09;
-	  }
-
-	  #custom-blue-light.active {
-	    color: @base0A;
-	  }
-
-	  #custom-blue-light.inactive {
+	  #bluetooth.disabled,
+	  #bluetooth.off,
+	  #custom-blue-light.inactive,
+	  #custom-idle-lock.inactive {
 	    color: @base03;
 	  }
 
-	  #temperature.critical,
-	  #custom-idle-lock.inactive {
+	  #custom-power {
+	    margin: 5px 0;
+	    border-radius: 6px;
+	    color: @base04;
+	  }
+
+	  #custom-power:hover,
+	  #temperature.critical {
 	    background: @base08;
 	    color: @base00;
-	    border-radius: 8px;
-	    font-weight: bold;
 	  }
 	'';
   };

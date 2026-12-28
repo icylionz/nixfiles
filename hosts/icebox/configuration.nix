@@ -24,14 +24,6 @@
 
   time.timeZone = "America/Barbados";
 
-  nixpkgs.overlays = [
-    (final: prev: {
-      openldap = prev.openldap.overrideAttrs (_: {
-        doCheck = false;
-      });
-    })
-  ];
-
   nixpkgs.config.allowUnfree = true;
   nixpkgs.config.allowUnfreePredicate = pkg: true;
   nix.settings.experimental-features = ["nix-command" "flakes"];
@@ -40,7 +32,48 @@
   services.xserver.enable = true;
   services.xserver.videoDrivers = ["amdgpu"];
   services.displayManager.gdm.enable = true;
+
+  # Extend Stylix's compiled shell theme only in the GDM greeter.
+  systemd.user.services."org.gnome.Shell@gdm" = let
+    inherit (config.lib.stylix) colors;
+    theme = pkgs.runCommand "icebox-gdm-theme" {
+      nativeBuildInputs = [pkgs.glib.dev pkgs.imagemagick];
+    } ''
+      mkdir -p "$out"
+      magick ${config.stylix.image} -blur 0x5 -modulate 40,100,100 "$out/storm.jpg"
+      for variant in light dark; do
+        css="gnome-shell-$variant.css"
+        gresource extract ${pkgs.gnome-shell}/share/gnome-shell/gnome-shell-theme.gresource \
+          "/org/gnome/shell/theme/$css" > "$out/$css"
+        cat >> "$out/$css" <<EOF
+      #lockDialogGroup {
+        background: #${colors.base00} url("file://$out/storm.jpg") center center no-repeat;
+        background-size: cover;
+      }
+      .login-dialog-user-list-view .login-dialog-user-list .login-dialog-user-list-item,
+      .login-dialog .login-dialog-prompt-entry {
+        font-family: "${config.stylix.fonts.monospace.name}";
+        background-color: #${colors.base00};
+        color: #${colors.base05};
+        border-radius: 10px;
+      }
+      .login-dialog-user-list-view .login-dialog-user-list .login-dialog-user-list-item:hover,
+      .login-dialog-user-list-view .login-dialog-user-list .login-dialog-user-list-item:focus {
+        background-color: #${colors.base01};
+      }
+      .login-dialog .login-dialog-prompt-entry:focus {
+        box-shadow: inset 0 0 0 2px #${colors.base0D};
+      }
+      EOF
+      done
+    '';
+  in {
+    overrideStrategy = "asDropin";
+    environment.G_RESOURCE_OVERLAYS = "/org/gnome/shell/theme=${theme}";
+  };
+
   services.displayManager.defaultSession = "hyprland";
+  services.gnome.gnome-keyring.enable = true;
 
   # Audio: PipeWire only.
   services.pulseaudio.enable = false;
@@ -62,7 +95,7 @@
   users.users.icy = {
     isNormalUser = true;
     description = "icy";
-    extraGroups = ["networkmanager" "audio" "wheel" "video"];
+    extraGroups = ["networkmanager" "audio" "wheel" "video" "gamemode"];
     createHome = true;
     home = "/home/icy";
     shell = pkgs.bashInteractive;

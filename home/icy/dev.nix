@@ -1,4 +1,5 @@
 {
+  config,
   pkgs,
   inputs,
   ...
@@ -75,6 +76,105 @@
           wfica -span oa "$ICA"
     '';
   };
+
+  penpotVersion = "2.20.0";
+  penpotUrl = "http://localhost:9001";
+  penpotEnvironment = {
+    PENPOT_PUBLIC_URI = penpotUrl;
+    # This instance only listens on loopback; no HTTPS or mail server.
+    PENPOT_FLAGS = "enable-mcp enable-registration enable-login-with-password disable-email-verification disable-secure-session-cookies disable-admin-console";
+  };
+  penpotSecret = {PENPOT_SECRET_KEY = "\${PENPOT_SECRET_KEY}";};
+  penpotRedis = {PENPOT_REDIS_URI = "redis://penpot-valkey/0";};
+  penpotCompose = pkgs.writeText "penpot-compose.json" (builtins.toJSON {
+    volumes = {
+      postgres = {};
+      assets = {};
+    };
+    services = {
+      penpot-frontend = {
+        image = "docker.io/penpotapp/frontend:${penpotVersion}";
+        restart = "on-failure";
+        ports = ["127.0.0.1:9001:8080"];
+        volumes = ["assets:/opt/data/assets"];
+        depends_on = ["penpot-backend" "penpot-exporter" "penpot-mcp"];
+        environment = penpotEnvironment;
+      };
+      penpot-backend = {
+        image = "docker.io/penpotapp/backend:${penpotVersion}";
+        restart = "on-failure";
+        volumes = ["assets:/opt/data/assets"];
+        depends_on = {
+          penpot-postgres.condition = "service_healthy";
+          penpot-valkey.condition = "service_healthy";
+        };
+        environment = penpotEnvironment // penpotSecret // penpotRedis // {
+          PENPOT_DATABASE_URI = "postgresql://penpot-postgres/penpot";
+          PENPOT_DATABASE_USERNAME = "penpot";
+          PENPOT_DATABASE_PASSWORD = "\${PENPOT_DATABASE_PASSWORD}";
+          PENPOT_OBJECTS_STORAGE_BACKEND = "fs";
+          PENPOT_OBJECTS_STORAGE_FS_DIRECTORY = "/opt/data/assets";
+          PENPOT_TELEMETRY_ENABLED = "false";
+        };
+      };
+      penpot-exporter = {
+        image = "docker.io/penpotapp/exporter:${penpotVersion}";
+        restart = "on-failure";
+        depends_on.penpot-valkey.condition = "service_healthy";
+        environment = penpotEnvironment // penpotSecret // penpotRedis // {
+          PENPOT_INTERNAL_URI = "http://penpot-frontend:8080";
+        };
+      };
+      penpot-mcp = {
+        image = "docker.io/penpotapp/mcp:${penpotVersion}";
+        restart = "on-failure";
+      };
+      penpot-postgres = {
+        image = "docker.io/library/postgres:15";
+        restart = "on-failure";
+        stop_signal = "SIGINT";
+        volumes = ["postgres:/var/lib/postgresql/data"];
+        environment = {
+          POSTGRES_DB = "penpot";
+          POSTGRES_USER = "penpot";
+          POSTGRES_PASSWORD = "\${PENPOT_DATABASE_PASSWORD}";
+          POSTGRES_INITDB_ARGS = "--data-checksums";
+        };
+        healthcheck = {
+          test = ["CMD" "pg_isready" "-h" "127.0.0.1" "-U" "penpot"];
+          interval = "2s";
+          timeout = "3s";
+          retries = 15;
+        };
+      };
+      penpot-valkey = {
+        image = "docker.io/valkey/valkey:8.1";
+        restart = "on-failure";
+        environment.VALKEY_EXTRA_FLAGS = "--maxmemory 128mb --maxmemory-policy volatile-lfu";
+        healthcheck = {
+          test = ["CMD-SHELL" "valkey-cli ping | grep -q PONG"];
+          interval = "2s";
+          timeout = "3s";
+          retries = 15;
+        };
+      };
+    };
+  });
+  penpot = pkgs.writeShellApplication {
+    name = "penpot-compose";
+    runtimeInputs = [pkgs.coreutils pkgs.openssl pkgs.podman pkgs.podman-compose];
+    text = ''
+      umask 077
+      env_file="$STATE_DIRECTORY/compose.env"
+      if [[ ! -e "$env_file" ]]; then
+        secret=$(openssl rand -hex 64)
+        password=$(openssl rand -hex 32)
+        printf 'PENPOT_SECRET_KEY=%s\nPENPOT_DATABASE_PASSWORD=%s\n' "$secret" "$password" > "$env_file.tmp"
+        mv "$env_file.tmp" "$env_file"
+      fi
+      exec podman-compose --env-file "$env_file" -p penpot -f ${penpotCompose} "$@"
+    '';
+  };
 in {
   imports = [
     inputs.nixvim.homeModules.nixvim
@@ -98,12 +198,74 @@ in {
     templ
     codex
     pi-coding-agent
+    uv
     claude-code
+    t3code
     citrixIca
     citrix-workspace
     xorg-server
     openbox
   ];
+
+  systemd.user.services.penpot = {
+    Unit.Description = "Penpot and its MCP server (rootless Podman)";
+    Service = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      StateDirectory = "penpot";
+      StateDirectoryMode = "0700";
+      TimeoutStartSec = "15min";
+      ExecStart = "${penpot}/bin/penpot-compose up -d";
+      ExecStop = "${penpot}/bin/penpot-compose down";
+    };
+  };
+
+  xdg.desktopEntries.penpot = {
+    name = "Penpot";
+    comment = "Start local Penpot and open it in your browser";
+    icon = "applications-graphics";
+    categories = ["Graphics"];
+    exec = pkgs.lib.getExe (pkgs.writeShellApplication {
+      name = "open-penpot";
+      runtimeInputs = [pkgs.systemd pkgs.libnotify pkgs.curl pkgs.coreutils pkgs.xdg-utils];
+      text = ''
+        if ! systemctl --user start penpot.service; then
+          notify-send -u critical Penpot "Startup failed. See journalctl --user -u penpot"
+          exit 1
+        fi
+        for _ in {1..90}; do
+          if curl --noproxy '*' -fs --max-time 2 -o /dev/null ${penpotUrl}/api/rpc/command/get-profile; then
+            exec xdg-open ${penpotUrl}
+          fi
+          sleep 1
+        done
+        notify-send -u critical Penpot "Server did not become ready at ${penpotUrl}"
+        exit 1
+      '';
+    });
+  };
+
+  xdg.desktopEntries.penpot-stop = {
+    name = "Stop Penpot";
+    comment = "Stop the local Penpot containers and free memory";
+    icon = "media-playback-stop";
+    categories = ["Graphics"];
+    exec = "${pkgs.systemd}/bin/systemctl --user stop penpot.service";
+  };
+
+  home.file.".pi/agent/mcp.json".text = builtins.toJSON {
+    mcpServers.blender = {
+      command = "${pkgs.uv}/bin/uvx";
+      args = ["mcp-for-blender==2.6.7"];
+      description = "Inspect and edit scenes in the local Blender instance.";
+    };
+    mcpServers.penpot = {
+      url = "${penpotUrl}/mcp/stream";
+      # Store only the key (not the server URL) in this private file.
+      headers.Authorization = "!key=$(${pkgs.coreutils}/bin/cat '${config.xdg.configHome}/penpot/mcp-token') && test -n \"$key\" && printf 'Bearer %s' \"$key\"";
+      description = "Inspect and edit designs in the local Penpot instance.";
+    };
+  };
 
   programs.git = {
     enable = true;
